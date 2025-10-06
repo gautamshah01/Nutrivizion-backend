@@ -64,11 +64,24 @@ const signalingServer = new WebRTCSignalingServer()
 // Create Socket.IO server
 const io = new SocketIOServer(server, {
   cors: {
-    origin: [
-      'http://localhost:3000',
-      'http://localhost:3001',
-      process.env.FRONTEND_URL || 'http://localhost:3000'
-    ],
+    origin: function (origin, callback) {
+      // Allow requests with no origin
+      if (!origin) return callback(null, true);
+      
+      // Allow all Vercel deployments and localhost
+      const allowedOrigins = [
+        'http://localhost:3000',
+        'http://localhost:3001',
+        process.env.FRONTEND_URL || 'http://localhost:3000'
+      ];
+      
+      // Check if origin is from Vercel
+      if (origin.includes('.vercel.app') || allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      
+      return callback(null, false);
+    },
     methods: ["GET", "POST"],
     credentials: true
   },
@@ -78,11 +91,25 @@ const io = new SocketIOServer(server, {
 // Security middleware
 app.use(helmet())
 app.use(cors({
-  origin: [
-    'http://localhost:3000',
-    'http://localhost:3001',
-    process.env.FRONTEND_URL || 'http://localhost:3000'
-  ],
+  origin: function (origin, callback) {
+    // Allow requests with no origin (like mobile apps or curl requests)
+    if (!origin) return callback(null, true);
+    
+    // Allow all Vercel deployments and localhost
+    const allowedOrigins = [
+      'http://localhost:3000',
+      'http://localhost:3001',
+      process.env.FRONTEND_URL || 'http://localhost:3000'
+    ];
+    
+    // Check if origin is from Vercel
+    if (origin.includes('.vercel.app') || allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+    
+    // Block other origins
+    return callback(new Error('Not allowed by CORS'), false);
+  },
   credentials: true
 }))
 
