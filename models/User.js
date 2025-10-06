@@ -102,43 +102,9 @@ const userSchema = new mongoose.Schema({
   },
   role: {
     type: String,
-    enum: ['patient', 'nutritionist'],
-    default: 'patient'
+    enum: ['user', 'admin'],
+    default: 'user'
   },
-  specialization: {
-    type: String,
-    required: function() {
-      return this.role === 'nutritionist'
-    }
-  },
-  experience: {
-    type: Number,
-    required: function() {
-      return this.role === 'nutritionist'
-    }
-  },
-  location: {
-    type: String,
-    required: function() {
-      return this.role === 'nutritionist'
-    }
-  },
-  consultationFee: {
-    type: Number,
-    required: function() {
-      return this.role === 'nutritionist'
-    }
-  },
-  availability: [{
-    day: {
-      type: String,
-      enum: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
-    },
-    timeSlots: [{
-      start: String,
-      end: String
-    }]
-  }],
   isActive: {
     type: Boolean,
     default: true

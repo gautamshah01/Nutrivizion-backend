@@ -90,6 +90,106 @@ router.post('/register', [
   }
 })
 
+// @route   POST /api/auth/create-admin
+// @desc    Create admin account (one-time setup)
+// @access  Public (should be secured in production)
+router.post('/create-admin', [
+  body('name')
+    .trim()
+    .isLength({ min: 2, max: 50 })
+    .withMessage('Name must be between 2 and 50 characters'),
+  body('email')
+    .isEmail()
+    .normalizeEmail()
+    .withMessage('Please enter a valid email'),
+  body('password')
+    .isLength({ min: 8 })
+    .withMessage('Admin password must be at least 8 characters'),
+  body('adminKey')
+    .equals(process.env.ADMIN_CREATION_KEY || 'create-admin-2024')
+    .withMessage('Invalid admin creation key')
+], async (req, res) => {
+  try {
+    // Check for validation errors
+    const errors = validationResult(req)
+    if (!errors.isEmpty()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Validation failed',
+        errors: errors.array()
+      })
+    }
+
+    const { name, email, password } = req.body
+
+    // Check if user already exists
+    const existingUser = await User.findOne({ email })
+    if (existingUser) {
+      return res.status(400).json({
+        success: false,
+        message: 'Admin user already exists with this email'
+      })
+    }
+
+    // Check if admin already exists
+    const existingAdmin = await User.findOne({ role: 'admin' })
+    if (existingAdmin) {
+      return res.status(400).json({
+        success: false,
+        message: 'Admin account already exists. Only one admin allowed.'
+      })
+    }
+
+    // Create admin user
+    const adminUser = new User({
+      name,
+      email,
+      password,
+      role: 'admin',
+      profile: {
+        age: 30,
+        gender: 'other',
+        height: 170,
+        weight: 70,
+        activityLevel: 'moderately_active'
+      },
+      goals: {
+        weightGoal: 'maintain',
+        targetCalories: 2000,
+        targetProtein: 150,
+        targetCarbs: 250,
+        targetFat: 70
+      }
+    })
+
+    await adminUser.save()
+
+    // Generate JWT token
+    const token = generateToken(adminUser._id)
+
+    res.status(201).json({
+      success: true,
+      message: 'Admin account created successfully',
+      token,
+      user: {
+        id: adminUser._id,
+        name: adminUser.name,
+        email: adminUser.email,
+        role: adminUser.role,
+        profile: adminUser.profile,
+        preferences: adminUser.preferences,
+        goals: adminUser.goals
+      }
+    })
+  } catch (error) {
+    console.error('Admin creation error:', error)
+    res.status(500).json({
+      success: false,
+      message: 'Server error during admin creation'
+    })
+  }
+})
+
 // @route   POST /api/auth/login
 // @desc    Login user
 // @access  Public
