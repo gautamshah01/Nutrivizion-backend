@@ -6,8 +6,8 @@ const router = express.Router()
 
 const AI_SERVICES_URL = process.env.AI_SERVICES_URL || 'http://localhost:8002'
 
-// Forward food recognition request to AI service
-router.post('/recognize-food', auth, async (req, res) => {
+// Forward food recognition request to AI service (public endpoint for demo)
+router.post('/recognize-food', async (req, res) => {
   try {
     const response = await axios.post(`${AI_SERVICES_URL}/recognize-food`, req.body, {
       headers: {
