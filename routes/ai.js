@@ -6,6 +6,26 @@ const router = express.Router()
 
 const AI_SERVICES_URL = process.env.AI_SERVICES_URL || 'https://gautamshah361-nutrivizion-aipowered-nutrition.hf.space'
 
+// Test endpoint to check AI service status (no auth required)
+router.get('/test', async (req, res) => {
+  try {
+    const response = await axios.get(`${AI_SERVICES_URL}`, { timeout: 5000 })
+    res.json({ 
+      success: true, 
+      message: 'AI service is reachable',
+      status: response.status,
+      ai_service_url: AI_SERVICES_URL
+    })
+  } catch (error) {
+    res.json({ 
+      success: false, 
+      message: 'AI service unreachable, using fallback mode',
+      error: error.message,
+      ai_service_url: AI_SERVICES_URL
+    })
+  }
+})
+
 // Forward food recognition request to AI service (Gradio API format)
 router.post('/recognize-food', auth, async (req, res) => {
   try {
