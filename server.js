@@ -41,6 +41,9 @@ const app = express()
 const server = createServer(app)
 const PORT = process.env.PORT || 5000
 
+// Trust proxy for Railway deployment
+app.set('trust proxy', true)
+
 // Connect to MongoDB
 connectDB()
 

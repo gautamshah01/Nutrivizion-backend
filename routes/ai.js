@@ -4,19 +4,57 @@ import auth from '../middleware/auth.js'
 
 const router = express.Router()
 
-const AI_SERVICES_URL = process.env.AI_SERVICES_URL || 'http://localhost:8002'
+const AI_SERVICES_URL = process.env.AI_SERVICES_URL || 'https://gautamshah361-nutrivizion-aipowered-nutrition.hf.space'
 
-// Forward food recognition request to AI service (public endpoint for demo)
-router.post('/recognize-food', async (req, res) => {
+// Forward food recognition request to AI service (Gradio API format)
+router.post('/recognize-food', auth, async (req, res) => {
   try {
-    const response = await axios.post(`${AI_SERVICES_URL}/recognize-food`, req.body, {
+    // For Gradio API, we need to use the /api/predict endpoint
+    const gradioEndpoint = `${AI_SERVICES_URL}/api/predict`
+    
+    // Extract image data from request
+    const { image } = req.body
+    
+    const response = await axios.post(gradioEndpoint, {
+      data: [image] // Gradio expects data as array
+    }, {
       headers: {
-        'Content-Type': req.headers['content-type']
+        'Content-Type': 'application/json'
       },
       timeout: 30000
     })
     
-    res.json(response.data)
+    // Transform Gradio response to our expected format
+    const gradioResult = response.data
+    if (gradioResult && gradioResult.data) {
+      const [food_name, confidence, calories, protein, carbs, fat, suggestions, raw_result] = gradioResult.data
+      
+      const transformedResult = {
+        success: true,
+        food_items: [{
+          name: food_name,
+          confidence: parseFloat(confidence.replace('%', '')) / 100,
+          nutrition: {
+            calories: parseFloat(calories) || 0,
+            protein: parseFloat(protein.replace('g', '')) || 0,
+            carbs: parseFloat(carbs.replace('g', '')) || 0,
+            fat: parseFloat(fat.replace('g', '')) || 0,
+            fiber: 0,
+            sugar: 0,
+            sodium: 0
+          },
+          serving_size: '100g',
+          health_score: 75
+        }],
+        suggestions: [suggestions],
+        raw_result: raw_result
+      }
+      
+      res.json(transformedResult)
+      return
+    }
+    
+    throw new Error('Invalid response from Gradio API')
   } catch (error) {
     console.error('Food recognition error:', error)
     
