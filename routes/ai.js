@@ -9,47 +9,190 @@ const AI_SERVICES_URL = process.env.AI_SERVICES_URL || 'https://gautamshah361-nu
 // Test endpoint to check AI service status (no auth required)
 router.get('/test', async (req, res) => {
   try {
-    const response = await axios.get(`${AI_SERVICES_URL}`, { timeout: 5000 })
+    const isNetlify = AI_SERVICES_URL.includes('netlify.app')
+    const isHuggingFace = AI_SERVICES_URL.includes('hf.space')
+    
+    let testEndpoint, deploymentType
+    
+    if (isHuggingFace) {
+      testEndpoint = AI_SERVICES_URL  // Hugging Face Spaces root URL
+      deploymentType = 'Hugging Face Spaces'
+    } else if (isNetlify) {
+      testEndpoint = `${AI_SERVICES_URL}/.netlify/functions/health`
+      deploymentType = 'Netlify'
+    } else {
+      testEndpoint = AI_SERVICES_URL
+      deploymentType = 'Other'
+    }
+    
+    const response = await axios.get(testEndpoint, { timeout: 10000 })
     res.json({ 
       success: true, 
       message: 'AI service is reachable',
       status: response.status,
-      ai_service_url: AI_SERVICES_URL
+      ai_service_url: AI_SERVICES_URL,
+      deployment_type: deploymentType,
+      test_endpoint: testEndpoint
     })
   } catch (error) {
     res.json({ 
       success: false, 
       message: 'AI service unreachable, using fallback mode',
       error: error.message,
+      ai_service_url: AI_SERVICES_URL,
+      deployment_type: AI_SERVICES_URL.includes('netlify.app') ? 'Netlify' : 'Other'
+    })
+  }
+})
+
+// Test food recognition with a sample image (for debugging)
+router.post('/test-recognition', async (req, res) => {
+  try {
+    const sampleBase64 = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wCE" // truncated for brevity
+    
+    const isNetlify = AI_SERVICES_URL.includes('netlify.app')
+    const isHuggingFace = AI_SERVICES_URL.includes('hf.space')
+    
+    let endpoint, requestData, deploymentType
+    
+    if (isHuggingFace) {
+      endpoint = `${AI_SERVICES_URL}/api/predict`
+      requestData = { data: [sampleBase64] }
+      deploymentType = 'Hugging Face Spaces'
+    } else if (isNetlify) {
+      endpoint = `${AI_SERVICES_URL}/.netlify/functions/predict`
+      requestData = { image: sampleBase64 }
+      deploymentType = 'Netlify'
+    } else {
+      endpoint = `${AI_SERVICES_URL}/api/predict`
+      requestData = { data: [sampleBase64] }
+      deploymentType = 'Other'
+    }
+    
+    const response = await axios.post(endpoint, requestData, {
+      headers: { 'Content-Type': 'application/json' },
+      timeout: 15000
+    })
+    
+    res.json({
+      success: true,
+      message: 'Test recognition completed',
+      ai_service_url: AI_SERVICES_URL,
+      deployment_type: deploymentType,
+      raw_response: response.data
+    })
+  } catch (error) {
+    res.json({
+      success: false,
+      message: 'Test recognition failed',
+      error: error.message,
       ai_service_url: AI_SERVICES_URL
     })
   }
 })
 
-// Forward food recognition request to AI service (Gradio API format)
+// Forward food recognition request to AI service (Netlify deployment)
 router.post('/recognize-food', auth, async (req, res) => {
   try {
-    // For Gradio API, we need to use the /api/predict endpoint
-    const gradioEndpoint = `${AI_SERVICES_URL}/api/predict`
+    // Check deployment type
+    const isNetlify = AI_SERVICES_URL.includes('netlify.app')
+    const isHuggingFace = AI_SERVICES_URL.includes('hf.space')
     
-    // Extract image data from request
-    const { image } = req.body
+    let endpoint, requestData
     
-    const response = await axios.post(gradioEndpoint, {
-      data: [image] // Gradio expects data as array
-    }, {
+    if (isHuggingFace) {
+      // Hugging Face Spaces Gradio API
+      endpoint = `${AI_SERVICES_URL}/api/predict`
+      const { image } = req.body
+      requestData = { data: [image] }  // Gradio format
+    } else if (isNetlify) {
+      // Netlify Functions
+      endpoint = `${AI_SERVICES_URL}/.netlify/functions/predict`
+      const { image } = req.body
+      requestData = { image }
+    } else {
+      // Traditional API
+      endpoint = `${AI_SERVICES_URL}/api/predict`
+      const { image } = req.body
+      requestData = { data: [image] }
+    }
+    
+    const response = await axios.post(endpoint, requestData, {
       headers: {
         'Content-Type': 'application/json'
       },
       timeout: 30000
     })
     
-    // Transform Gradio response to our expected format
-    const gradioResult = response.data
-    if (gradioResult && gradioResult.data) {
-      const [food_name, confidence, calories, protein, carbs, fat, suggestions, raw_result] = gradioResult.data
+    // Transform response to our expected format
+    const result = response.data
+    let transformedResult
+    
+    // Handle Hugging Face Spaces Gradio response
+    if (isHuggingFace && result && result.data) {
+      const responseData = result.data[0]  // Gradio typically returns array with first element being the result
       
-      const transformedResult = {
+      if (typeof responseData === 'string') {
+        // If response is a string, try to parse it
+        try {
+          const parsed = JSON.parse(responseData)
+          transformedResult = {
+            success: true,
+            food_items: parsed.food_items || [{
+              name: parsed.prediction || 'Unknown',
+              confidence: parsed.confidence || 0.85,
+              nutrition: parsed.nutrition || { calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0, sugar: 0, sodium: 0 },
+              serving_size: '100g',
+              health_score: 75
+            }],
+            suggestions: parsed.suggestions || ['AI prediction completed'],
+            raw_result: parsed.raw_result || responseData
+          }
+        } catch {
+          // If parsing fails, treat as simple prediction
+          transformedResult = {
+            success: true,
+            food_items: [{
+              name: responseData,
+              confidence: 0.85,
+              nutrition: { calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0, sugar: 0, sodium: 0 },
+              serving_size: '100g',
+              health_score: 75
+            }],
+            suggestions: ['Prediction from Hugging Face model'],
+            raw_result: responseData
+          }
+        }
+      } else if (responseData && typeof responseData === 'object') {
+        // If response is already an object
+        transformedResult = {
+          success: true,
+          food_items: responseData.food_items || [{
+            name: responseData.prediction || responseData.name || 'Unknown',
+            confidence: responseData.confidence || 0.85,
+            nutrition: responseData.nutrition || { calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0, sugar: 0, sodium: 0 },
+            serving_size: '100g',
+            health_score: 75
+          }],
+          suggestions: responseData.suggestions || ['AI prediction completed'],
+          raw_result: JSON.stringify(responseData)
+        }
+      }
+    }
+    // Handle Netlify serverless function response
+    else if (isNetlify && result.food_items) {
+      transformedResult = {
+        success: true,
+        food_items: result.food_items,
+        suggestions: result.suggestions || [],
+        raw_result: result.raw_result || ''
+      }
+    }
+    // Handle traditional Gradio API response (array format)
+    else if (result && result.data && Array.isArray(result.data)) {
+      const [food_name, confidence, calories, protein, carbs, fat, suggestions, raw_result] = result.data
+      
+      transformedResult = {
         success: true,
         food_items: [{
           name: food_name,
@@ -69,21 +212,52 @@ router.post('/recognize-food', auth, async (req, res) => {
         suggestions: [suggestions],
         raw_result: raw_result
       }
-      
-      res.json(transformedResult)
-      return
+    }
+    // Handle direct API response
+    else if (result.name || result.food_name) {
+      transformedResult = {
+        success: true,
+        food_items: [{
+          name: result.name || result.food_name,
+          confidence: result.confidence || 0.85,
+          nutrition: result.nutrition || {
+            calories: 0,
+            protein: 0,
+            carbs: 0,
+            fat: 0,
+            fiber: 0,
+            sugar: 0,
+            sodium: 0
+          },
+          serving_size: result.serving_size || '100g',
+          health_score: result.health_score || 75
+        }],
+        suggestions: result.suggestions || [],
+        raw_result: result.raw_result || ''
+      }
+    }
+    else {
+      throw new Error('Invalid response format from AI service')
     }
     
-    throw new Error('Invalid response from Gradio API')
+    res.json(transformedResult)
   } catch (error) {
-    console.error('Food recognition error:', error)
+    console.error('=== FOOD RECOGNITION ERROR DEBUG ===')
+    console.error('AI Service URL:', AI_SERVICES_URL)
+    console.error('Error message:', error.message)
+    console.error('Error status:', error.response?.status)
+    console.error('Error data:', error.response?.data)
+    console.error('Full error:', error)
+    console.error('Request body:', req.body)
+    console.error('=====================================')
     
-    // Fallback mock response if AI service is not available
+    // Fallback response with detailed logging for debugging
+    console.log('🚨 USING FALLBACK - AI service failed, returning mock data')
     const mockResponse = {
       success: true,
       food_items: [
         {
-          name: 'Grilled Chicken Breast',
+          name: 'FALLBACK: Grilled Chicken Breast',
           confidence: 0.85,
           nutrition: {
             calories: 231,
@@ -109,8 +283,10 @@ router.post('/recognize-food', auth, async (req, res) => {
       },
       confidence: 0.85,
       suggestions: [
-        'Great protein choice!',
-        'Consider adding vegetables for a balanced meal'
+        '⚠️ FALLBACK MODE: AI service temporarily unavailable',
+        'This is mock data - please check logs for actual error',
+        `AI Service URL: ${AI_SERVICES_URL}`,
+        `Error: ${error.message}`
       ]
     }
     
