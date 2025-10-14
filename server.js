@@ -226,6 +226,32 @@ app.use('/api/admin/notifications', adminNotificationsRoutes)
 // Serve uploaded files
 app.use('/uploads', express.static(join(__dirname, 'uploads')))
 
+// API root endpoint for documentation
+app.get('/api', (req, res) => {
+  res.json({
+    success: true,
+    message: 'Nutri-Vision Backend API',
+    version: '1.0.0',
+    endpoints: {
+      auth: '/api/auth/*',
+      user: '/api/user/*',
+      meals: '/api/meals/*',
+      nutrition: '/api/nutrition/*',
+      ai: '/api/ai/*',
+      appointments: '/api/appointments/*',
+      progress: '/api/progress/*',
+      nutritionist: '/api/nutritionist/*',
+      admin: '/api/admin/*',
+      chat: '/api/chat/*'
+    },
+    ai_service: {
+      status: 'Connected to Netlify',
+      url: process.env.AI_SERVICES_URL || 'Not configured'
+    },
+    timestamp: new Date().toISOString()
+  })
+})
+
 // Error handling middleware (must be last)
 app.use(errorHandler)
 

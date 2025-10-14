@@ -2,6 +2,7 @@ import express from 'express'
 import jwt from 'jsonwebtoken'
 import { body, validationResult } from 'express-validator'
 import User from '../models/User.js'
+import Admin from '../models/Admin.js'
 import MealPlan from '../models/MealPlan.js'
 import MealLog from '../models/MealLog.js'
 import Chat from '../models/Chat.js' 
@@ -11,8 +12,8 @@ import auth from '../middleware/auth.js'
 const router = express.Router()
 
 // Generate JWT token
-const generateToken = (id) => {
-  return jwt.sign({ id }, process.env.JWT_SECRET, {
+const generateToken = (id, role = 'patient') => {
+  return jwt.sign({ id, role }, process.env.JWT_SECRET, {
     expiresIn: process.env.JWT_EXPIRE
   })
 }
@@ -216,8 +217,52 @@ router.post('/login', [
     const { email, password } = req.body
 
     // Find user and include password for comparison
-    const user = await User.findOne({ email }).select('+password')
+    let user = await User.findOne({ email }).select('+password')
+    
+    // If user not found, check admin collection
     if (!user) {
+      const admin = await Admin.findOne({ email }).select('+password')
+      
+      if (admin) {
+        // Check if admin is active
+        if (!admin.isActive) {
+          return res.status(401).json({
+            success: false,
+            message: 'Admin account is deactivated'
+          })
+        }
+
+        // Compare password for admin
+        const isPasswordMatch = await admin.comparePassword(password)
+        if (!isPasswordMatch) {
+          return res.status(401).json({
+            success: false,
+            message: 'Incorrect password. Please try again.'
+          })
+        }
+
+        // Update last login for admin
+        admin.lastLogin = new Date()
+        await admin.save()
+
+        // Generate token for admin
+        const token = generateToken(admin._id, admin.role)
+
+        return res.status(200).json({
+          success: true,
+          message: 'Admin login successful',
+          token,
+          user: {
+            id: admin._id,
+            name: admin.name,
+            email: admin.email,
+            role: admin.role,
+            permissions: admin.permissions,
+            lastLogin: admin.lastLogin
+          }
+        })
+      }
+      
       return res.status(401).json({
         success: false,
         message: 'No account found with this email. Please register first.'
